@@ -1,0 +1,39 @@
+name: build
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: unpack
+        run: |
+          unzip -q -o *.zip -d src
+          d=$(dirname "$(find src -name pubspec.yaml | head -1)")
+          echo "APP_DIR=$d" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+      - name: build
+        run: |
+          cd "$APP_DIR"
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/app.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app.apk
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1 "$GITHUB_WORKSPACE/app.apk" --title apk --notes auto || gh release upload v1 "$GITHUB_WORKSPACE/app.apk" --clobber
