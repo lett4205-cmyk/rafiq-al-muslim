@@ -1,0 +1,50 @@
+name: build
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  b:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: unpack
+        run: |
+          set -e
+          unzip -q -o *.zip -d src
+          d=$(dirname "$(find src -name pubspec.yaml | head -1)")
+          echo "APP_DIR=$d" >> "$GITHUB_ENV"
+          echo "app dir: $d"
+      - name: patch gradle memory
+        run: |
+          set -e
+          f="$APP_DIR/android/gradle.properties"
+          touch "$f"
+          sed -i '/^org\.gradle\.jvmargs=/d;/^org\.gradle\.parallel=/d;/^org\.gradle\.workers\.max=/d;/^org\.gradle\.daemon=/d;/^kotlin\.daemon\.jvmargs=/d' "$f"
+          printf '%s\n' 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -XX:ReservedCodeCacheSize=256m' 'org.gradle.parallel=false' 'org.gradle.workers.max=2' 'org.gradle.daemon=false' 'kotlin.daemon.jvmargs=-Xmx2g' >> "$f"
+          echo '--- gradle.properties ---'
+          cat "$f"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.2'
+          channel: stable
+      - name: build
+        run: |
+          cd "$APP_DIR"
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/app.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: app.apk
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v1 "$GITHUB_WORKSPACE/app.apk" --title apk --notes auto || gh release upload v1 "$GITHUB_WORKSPACE/app.apk" --clobber
